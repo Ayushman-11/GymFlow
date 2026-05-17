@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/challenge_model.dart';
 import '../models/leaderboard_entry_model.dart';
 import '../models/member_model.dart';
@@ -47,10 +49,7 @@ class FirestoreService {
   }
 
   CollectionReference<Map<String, dynamic>> _leaderboardEntries(String gymId) {
-    return _db
-        .collection('gyms')
-        .doc(gymId)
-        .collection('leaderboard_entries');
+    return _db.collection('gyms').doc(gymId).collection('leaderboard_entries');
   }
 
   CollectionReference<Map<String, dynamic>> _reminderLogs(String gymId) {
@@ -146,7 +145,9 @@ class FirestoreService {
 
   Future<void> updateMember(String memberId, Map<String, dynamic> data) {
     if (data.containsKey('phone') && !data.containsKey('normalizedPhone')) {
-      data['normalizedPhone'] = normalizePhone((data['phone'] as String?) ?? '');
+      data['normalizedPhone'] = normalizePhone(
+        (data['phone'] as String?) ?? '',
+      );
     }
     return _db.collection('members').doc(memberId).update(data);
   }
@@ -546,6 +547,7 @@ class FirestoreService {
       recipientUid: recipientUid,
       title: dueIn < 0 ? 'Membership Overdue' : 'Renewal Reminder',
       body: body,
+      sendPush: true,
       data: {'memberId': member.id, 'gymId': member.gymId},
     );
   }
@@ -602,8 +604,9 @@ class FirestoreService {
     required String body,
     String type = 'general',
     Map<String, dynamic>? data,
-  }) {
-    return _db.collection('notifications').add({
+    bool sendPush = false,
+  }) async {
+    await _db.collection('notifications').add({
       'recipientUid': recipientUid,
       'title': title,
       'body': body,
@@ -612,6 +615,50 @@ class FirestoreService {
       'isRead': false,
       'createdAt': Timestamp.fromDate(DateTime.now()),
     });
+
+    if (sendPush) {
+      await _triggerPushNotification(
+        recipientUid: recipientUid,
+        title: title,
+        body: body,
+        data: data,
+      );
+    }
+  }
+
+  Map<String, String> _stringifyData(Map<String, dynamic>? data) {
+    if (data == null) return {};
+    final payload = <String, String>{};
+    data.forEach((key, value) {
+      if (value == null) return;
+      payload[key] = value.toString();
+    });
+    return payload;
+  }
+
+  Future<void> _triggerPushNotification({
+    required String recipientUid,
+    required String title,
+    required String body,
+    Map<String, dynamic>? data,
+  }) async {
+    try {
+      final response = await Supabase.instance.client.functions.invoke(
+        'send_push',
+        body: {
+          'recipientUid': recipientUid,
+          'title': title,
+          'body': body,
+          'data': _stringifyData(data),
+        },
+      );
+
+      if (response.status != 200) {
+        debugPrint('Push invoke failed: ${response.status} ${response.data}');
+      }
+    } catch (e) {
+      debugPrint('Push invoke error: $e');
+    }
   }
 
   Future<void> notifyMembershipDecision({
@@ -638,6 +685,7 @@ class FirestoreService {
       recipientUid: uid,
       title: title,
       body: body,
+      sendPush: true,
       data: {'memberId': member.id, 'gymId': member.gymId},
     );
   }
@@ -839,7 +887,10 @@ class FirestoreService {
         .snapshots()
         .map((snap) {
           if (snap.docs.isEmpty) return null;
-          return ChallengeModel.fromMap(snap.docs.first.data(), snap.docs.first.id);
+          return ChallengeModel.fromMap(
+            snap.docs.first.data(),
+            snap.docs.first.id,
+          );
         });
   }
 
@@ -857,7 +908,9 @@ class FirestoreService {
     final now = DateTime.now();
     final activeMonth = monthKey ?? monthKeyFor(now);
     final collection = _challengeCollection(gymId);
-    final ref = challengeId == null ? collection.doc() : collection.doc(challengeId);
+    final ref = challengeId == null
+        ? collection.doc()
+        : collection.doc(challengeId);
 
     final existingActive = await collection
         .where('monthKey', isEqualTo: activeMonth)
@@ -925,19 +978,17 @@ class FirestoreService {
         .collection('attendance')
         .where('gymId', isEqualTo: gymId)
         .snapshots()
-        .asyncMap(
-          (snap) async {
-            final entries = await _buildMonthlyLeaderboardEntries(
-              gymId: gymId,
-              monthKey: key,
-              attendanceDocs: snap.docs,
-            );
-            for (final entry in entries) {
-              if (entry.memberId == memberId) return entry;
-            }
-            return null;
-          },
-        );
+        .asyncMap((snap) async {
+          final entries = await _buildMonthlyLeaderboardEntries(
+            gymId: gymId,
+            monthKey: key,
+            attendanceDocs: snap.docs,
+          );
+          for (final entry in entries) {
+            if (entry.memberId == memberId) return entry;
+          }
+          return null;
+        });
   }
 
   Stream<List<ReminderLogModel>> reminderLogsStream(String gymId) {
@@ -945,9 +996,11 @@ class FirestoreService {
         .orderBy('createdAt', descending: true)
         .limit(50)
         .snapshots()
-        .map((snap) => snap.docs
-            .map((doc) => ReminderLogModel.fromMap(doc.data(), doc.id))
-            .toList());
+        .map(
+          (snap) => snap.docs
+              .map((doc) => ReminderLogModel.fromMap(doc.data(), doc.id))
+              .toList(),
+        );
   }
 
   Future<List<LeaderboardEntryModel>> _buildMonthlyLeaderboardEntries({
@@ -961,7 +1014,8 @@ class FirestoreService {
         .where('gymId', isEqualTo: gymId)
         .get();
     final memberById = {
-      for (final doc in membersSnap.docs) doc.id: MemberModel.fromMap(doc.data(), doc.id),
+      for (final doc in membersSnap.docs)
+        doc.id: MemberModel.fromMap(doc.data(), doc.id),
     };
 
     final grouped = <String, List<DateTime>>{};
@@ -969,7 +1023,8 @@ class FirestoreService {
     for (final doc in attendanceDocs) {
       final data = doc.data();
       if ((data['present'] as bool?) == false) continue;
-      final docMonthKey = data['monthKey'] as String? ??
+      final docMonthKey =
+          data['monthKey'] as String? ??
           monthKeyFor((data['date'] as Timestamp).toDate());
       if (docMonthKey != monthKey) continue;
 
@@ -977,9 +1032,9 @@ class FirestoreService {
       final member = memberById[memberId];
       if (member == null || member.status == MemberStatus.pending) continue;
 
-      grouped.putIfAbsent(memberId, () => <DateTime>[]).add(
-            (data['date'] as Timestamp).toDate(),
-          );
+      grouped
+          .putIfAbsent(memberId, () => <DateTime>[])
+          .add((data['date'] as Timestamp).toDate());
     }
 
     final entries = <LeaderboardEntryModel>[];
@@ -1031,9 +1086,11 @@ class FirestoreService {
       if (b.bestStreakWithinMonth != a.bestStreakWithinMonth) {
         return b.bestStreakWithinMonth.compareTo(a.bestStreakWithinMonth);
       }
-      final aTime = a.lastCheckInAt?.millisecondsSinceEpoch ??
+      final aTime =
+          a.lastCheckInAt?.millisecondsSinceEpoch ??
           DateTime.now().millisecondsSinceEpoch;
-      final bTime = b.lastCheckInAt?.millisecondsSinceEpoch ??
+      final bTime =
+          b.lastCheckInAt?.millisecondsSinceEpoch ??
           DateTime.now().millisecondsSinceEpoch;
       return aTime.compareTo(bTime);
     });

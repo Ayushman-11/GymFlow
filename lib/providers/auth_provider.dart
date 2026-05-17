@@ -5,12 +5,14 @@ import '../models/user_model.dart';
 import '../models/gym_model.dart';
 import '../models/member_model.dart';
 import '../models/notification_model.dart';
+import '../services/push_token_service.dart';
 
 enum AuthStatus { initial, loading, authenticated, unauthenticated, error }
 
 class AuthProvider extends ChangeNotifier {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final PushTokenService _pushTokenService = PushTokenService();
 
   AuthStatus _status = AuthStatus.initial;
   GymFlowUser? _user;
@@ -40,6 +42,7 @@ class AuthProvider extends ChangeNotifier {
   Future<void> _onAuthStateChanged(User? firebaseUser) async {
     if (_isSigningUp) return;
     if (firebaseUser == null) {
+      await _pushTokenService.stop();
       _user = null;
       _status = AuthStatus.unauthenticated;
       notifyListeners();
@@ -55,6 +58,7 @@ class AuthProvider extends ChangeNotifier {
         try {
           _user = GymFlowUser.fromMap(doc.data()!, uid);
           _status = AuthStatus.authenticated;
+          await _pushTokenService.start(uid);
         } catch (e) {
           debugPrint('Error parsing user data: $e');
           _status = AuthStatus.error;
@@ -67,6 +71,7 @@ class AuthProvider extends ChangeNotifier {
           _user = recovered;
           _status = AuthStatus.authenticated;
           _errorMessage = null;
+          await _pushTokenService.start(uid);
         } else {
           await _auth.signOut();
           _status = AuthStatus.unauthenticated;
@@ -235,6 +240,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await _pushTokenService.stop();
     await _auth.signOut();
   }
 

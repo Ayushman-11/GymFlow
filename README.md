@@ -45,7 +45,7 @@ A gym management app built with Flutter + Firebase, designed for Indian gym owne
 
 - [ ] **Attendance Marking** — owner marks daily attendance per member; members can view their own attendance history
 - [ ] Edit Profile (owner name, gym logo)
-- [ ] Push notifications for expiring memberships
+- [x] Push notifications for expiring memberships (Supabase Edge Function + FCM)
 
 ---
 
@@ -75,3 +75,14 @@ flutter run
 ```
 
 > Requires a connected Firebase project with Firestore and Auth enabled. Place your `google-services.json` in `android/app/`.
+
+### Push Notifications Setup
+
+1. Copy `.env.example` to `.env` and fill in:
+	- `SUPABASE_URL`
+	- `SUPABASE_ANON_KEY`
+2. Configure Supabase Edge Function secrets for `send_push`:
+	- `FIREBASE_PROJECT_ID`
+	- `FIREBASE_CLIENT_EMAIL`
+	- `FIREBASE_PRIVATE_KEY` (replace newlines with `\n`)
+3. Deploy the function from `supabase/functions/send_push`.
