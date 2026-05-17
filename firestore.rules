@@ -1,0 +1,88 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userGymId() {
+      return isAuthenticated() && userDoc().exists()
+          ? userDoc().data.gymId
+          : null;
+    }
+
+    function isOwner() {
+      return isAuthenticated() && userDoc().exists() && userDoc().data.role == 'owner';
+    }
+
+    function isOwnerOfGym(gymId) {
+      return isOwner() &&
+          get(/databases/$(database)/documents/gyms/$(gymId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isSameGym(gymId) {
+      return isAuthenticated() && userGymId() == gymId;
+    }
+
+    match /users/{uid} {
+      allow read, write: if request.auth.uid == uid;
+    }
+
+    match /gyms/{gymId} {
+      allow read: if true;
+      allow create: if isAuthenticated();
+      allow update, delete: if isOwnerOfGym(gymId);
+    }
+
+    match /gyms/{gymId}/meta/{docId} {
+      allow read: if isOwnerOfGym(gymId) || isSameGym(gymId);
+      allow write: if isOwnerOfGym(gymId);
+    }
+
+    match /gyms/{gymId}/challenges/{challengeId} {
+      allow read: if isOwnerOfGym(gymId) || isSameGym(gymId);
+      allow write: if isOwnerOfGym(gymId);
+    }
+
+    match /gyms/{gymId}/leaderboard_entries/{memberId} {
+      allow read: if isOwnerOfGym(gymId) || isSameGym(gymId);
+      allow write: if false;
+    }
+
+    match /gyms/{gymId}/reminder_logs/{logId} {
+      allow read: if isOwnerOfGym(gymId);
+      allow write: if false;
+    }
+
+    match /members/{memberId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid ||
+        isOwnerOfGym(resource.data.gymId) ||
+        isSameGym(resource.data.gymId)
+      );
+      allow create: if true;
+      allow update, delete: if isAuthenticated() && (
+        request.auth.uid == resource.data.userId ||
+        isOwnerOfGym(resource.data.gymId)
+      );
+    }
+
+    match /notifications/{notifId} {
+      allow read: if isAuthenticated() && request.auth.uid == resource.data.recipientUid;
+      allow create: if true;
+      allow update, delete: if isAuthenticated() && request.auth.uid == resource.data.recipientUid;
+    }
+
+    match /payments/{paymentId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /attendance/{logId} {
+      allow read, write: if isAuthenticated();
+    }
+  }
+}

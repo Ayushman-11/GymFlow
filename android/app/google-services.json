@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "693294575691",
+    "project_id": "gymflow-mgmt-app",
+    "storage_bucket": "gymflow-mgmt-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:693294575691:android:8d20d8e2d06fa271abddce",
+        "android_client_info": {
+          "package_name": "com.gymflow.gymflow"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCr_CIoyXcYMMu7DyF6ecLSptyUZKvkbBI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
